@@ -63,6 +63,14 @@ describe('statementChecklist', () => {
   })
 })
 
+describe('statementChecklist with bank matches', () => {
+  it('reconciles a statement against its bank credits rather than the typed deposit', () => {
+    const rows = statementChecklist('2026-09', [provider('tal', 'monthly')], [stmt('t', 'tal', '2026-09-01', 100, 10, null)], [],
+      new Map([['t', { status: 'ok' as const, diff: 0 }]]))
+    expect(rows[0].statements[0].reconciliation).toBe('ok')
+  })
+})
+
 describe('closeBlockers', () => {
   it('blocks on unclassified lines and upfronts with nobody to pay, not on ongoing without an adviser', () => {
     const b = closeBlockers([
@@ -90,6 +98,10 @@ describe('closeWarnings', () => {
     expect(w.map((x) => x.key)).toEqual(['statements', 'reconciliation', 'unmatched', 'shareholders'])
     expect(w[0].message).toContain('CV (1 of 4)')
     expect(w[1].message).toBe("1 statement doesn't match the bank deposit; 1 has no deposit recorded.")
+  })
+  it('warns about bank credits not matched to a statement', () => {
+    const w = closeWarnings([line({})], okRows, holders, '2026-09', { count: 2, amount: 150000 })
+    expect(w).toEqual([{ key: 'bank', message: "2 bank credits ($1,500.00) received this month aren't matched to a statement — revenue that may be missing from these payouts." }])
   })
   it('warns when nobody holds shares at month end', () => {
     const w = closeWarnings([line({})], okRows, [{ ...holders[0], effective_to: '2026-08-31' }], '2026-09')

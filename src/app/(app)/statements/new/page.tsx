@@ -18,6 +18,9 @@ import { dateLabel, firstOfMonth, generationMonthFor, monthLabel, todayIso, type
 import { PROVIDER_TYPE_LABELS } from '@/lib/types'
 import { Badge, Button, Card, ErrorBanner, Field, Loading, Notice, PageHeader, inputCls, tdCls, tdNumCls, thCls, thNumCls } from '@/components/ui'
 import { MonthSelect } from '@/components/revenue/PeriodControls'
+import { daysBetween, groupTolerance } from '@/lib/bank'
+import { linkGroup, loadLinks, runAutoMatch } from '@/lib/bank-data'
+import type { BankTransaction } from '@/lib/types'
 
 const BATCH = 500
 
@@ -46,6 +49,11 @@ function UploadStatement() {
   const [mapping, setMapping] = useState<ImportMapping>(emptyMapping())
   const [duplicates, setDuplicates] = useState<number>(0)
   const [saving, setSaving] = useState(false)
+  // Unmatched bank credits from this provider near the received date, and the one chosen as "paid by".
+  const [bankCredits, setBankCredits] = useState<BankTransaction[]>([])
+  const [paidBy, setPaidBy] = useState<string | null>(null)
+  // The date credits are looked for around — the typed date, not one taken from a picked credit.
+  const [bankAround, setBankAround] = useState(receivedDate)
 
   useEffect(() => {
     Promise.all([
@@ -75,6 +83,22 @@ function UploadStatement() {
       .eq('received_date', receivedDate)
       .then(({ count }) => setDuplicates(count ?? 0))
   }, [supabase, providerId, receivedDate])
+
+  useEffect(() => {
+    setPaidBy(null)
+    if (!providerId || !bankAround) return setBankCredits([])
+    const shift = (n: number) => new Date(Date.parse(`${bankAround}T00:00:00Z`) + n * 86400000).toISOString().slice(0, 10)
+    let cancelled = false
+    ;(async () => {
+      const { data } = await supabase.from('bank_transactions')
+        .select('id, bank_statement_id, txn_date, description, amount_cents, provider_id, provider_source, status, note')
+        .eq('provider_id', providerId).eq('status', 'open').gte('txn_date', shift(-45)).lte('txn_date', shift(45)).order('txn_date')
+      const credits = (data ?? []) as BankTransaction[]
+      const linked = new Set((await loadLinks(supabase, { creditIds: credits.map((c) => c.id) })).map((l) => l.bank_transaction_id))
+      if (!cancelled) setBankCredits(credits.filter((c) => !linked.has(c.id)))
+    })().catch(() => { if (!cancelled) setBankCredits([]) })
+    return () => { cancelled = true }
+  }, [supabase, providerId, bankAround])
 
   const sheet = sheets?.find((s) => s.name === mapping.sheetName) ?? sheets?.[0] ?? null
   const headerRow = sheet ? (mapping.headerRow ?? detectHeaderRow(sheet.rows)) : 0
@@ -237,6 +261,10 @@ function UploadStatement() {
         if (res.error) throw new Error(res.error.message)
       }
 
+      // Tick it off against the bank: the credit chosen, else whatever matches unambiguously.
+      if (paidBy) await linkGroup(supabase, [paidBy], [statementId], 'manual')
+      else await runAutoMatch(supabase, receivedDate, receivedDate)
+
       // Remember the mapping (with the header row actually used) for next month.
       await supabase.from('providers').update({ import_mapping: { ...mapping, sheetName: sheet.name } }).eq('id', provider.id)
 
@@ -277,7 +305,7 @@ function UploadStatement() {
             </select>
           </Field>
           <Field label="Date received in bank" help="The day the money reached the bank account — the payout basis.">
-            <input type="date" className={`${inputCls} w-full`} value={receivedDate} onChange={(e) => setReceivedDate(e.target.value)} />
+            <input type="date" className={`${inputCls} w-full`} value={receivedDate} onChange={(e) => { setReceivedDate(e.target.value); setBankAround(e.target.value) }} />
           </Field>
           <Field
             label="Revenue month (generated)"
@@ -458,6 +486,19 @@ function UploadStatement() {
               The bank deposit ({fmtMoney(depositCents)}) differs from the statement total incl. GST by {fmtMoney(depositCents - totalEx - totalGst)}.
             </Notice></div>
           )}
+          <BankCreditPicker
+            credits={bankCredits}
+            totalIncl={totalEx + totalGst}
+            receivedDate={receivedDate}
+            paidBy={paidBy}
+            onPick={(c) => {
+              setPaidBy(c?.id ?? null)
+              if (c) {
+                setReceivedDate(c.txn_date)
+                setDeposit((c.amount_cents / 100).toFixed(2))
+              }
+            }}
+          />
           {generationMonth && (
             <p className="text-sm text-gray-600 mb-3">
               Counted as received on <strong>{dateLabel(receivedDate)}</strong> and generated in <strong>{monthLabel(generationMonth)}</strong>
@@ -514,6 +555,46 @@ function UploadStatement() {
           <p className="text-xs text-gray-500 mt-2 text-right">Unmatched lines and fee types can be fixed on the statement after import.</p>
         </Card>
       )}
+    </div>
+  )
+}
+
+/** The bank credit(s) this statement was paid by — picking one takes the bank's date and amount. */
+function BankCreditPicker({ credits, totalIncl, receivedDate, paidBy, onPick }: {
+  credits: BankTransaction[]
+  totalIncl: number
+  receivedDate: string
+  paidBy: string | null
+  onPick: (c: BankTransaction | null) => void
+}) {
+  if (!credits.length) {
+    return <p className="text-sm text-gray-500 mb-3">No unmatched bank credit from this provider within 45 days — it&apos;ll be matched when the bank statement is uploaded.</p>
+  }
+  const ranked = [...credits].sort((a, b) =>
+    Math.abs(a.amount_cents - totalIncl) - Math.abs(b.amount_cents - totalIncl) ||
+    Math.abs(daysBetween(receivedDate, a.txn_date)) - Math.abs(daysBetween(receivedDate, b.txn_date))).slice(0, 4)
+  return (
+    <div className="mb-4">
+      <h3 className="text-sm font-semibold text-gray-800 mb-2">Paid by bank credit</h3>
+      <div className="space-y-1.5">
+        {ranked.map((c) => {
+          const d = c.amount_cents - totalIncl
+          const agrees = Math.abs(d) <= groupTolerance(1, 1)
+          return (
+            <label key={c.id} className={`flex items-center gap-3 rounded border px-3 py-2 text-sm ${paidBy === c.id ? 'border-brand bg-brand-light' : 'border-gray-200'}`}>
+              <input type="radio" name="paid-by" checked={paidBy === c.id} onChange={() => onPick(c)} />
+              <span className="tabular-nums w-24">{dateLabel(c.txn_date)}</span>
+              <span className="flex-1">{c.description}</span>
+              <span className="tabular-nums font-medium">{fmtMoney(c.amount_cents)}</span>
+              {agrees ? <Badge tone="brand">agrees</Badge> : <Badge tone="warn">differs by {fmtMoney(d)}</Badge>}
+            </label>
+          )
+        })}
+        <label className="flex items-center gap-3 px-3 py-1 text-sm text-gray-600">
+          <input type="radio" name="paid-by" checked={paidBy === null} onChange={() => onPick(null)} />
+          None of these — match it later
+        </label>
+      </div>
     </div>
   )
 }

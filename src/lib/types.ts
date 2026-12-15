@@ -146,3 +146,37 @@ export interface MonthClose {
   reopened_by: string | null
   reopen_reason: string | null
 }
+
+/** Bank reconciliation (supabase/migrations/007). */
+export interface BankStatement {
+  id: string
+  account_name: string
+  file_name: string | null
+  storage_path: string | null
+  period_start: string | null
+  period_end: string | null
+  credit_count: number
+  credits_cents: number
+  created_at: string
+}
+
+export interface BankTransaction {
+  id: string
+  bank_statement_id: string
+  txn_date: string
+  description: string
+  amount_cents: number
+  provider_id: string | null
+  provider_source: 'rule' | 'manual' | null
+  status: 'open' | 'ignored'
+  note: string | null
+}
+
+export interface BankMatch {
+  id: string
+  bank_transaction_id: string
+  statement_id: string
+  source: 'auto' | 'manual'
+  note: string | null
+  matched_at: string
+}

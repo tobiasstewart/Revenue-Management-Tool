@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { Download, Lock, LockOpen } from 'lucide-react'
 import { clsx } from 'clsx'
 import { createClient } from '@/lib/supabase'
+import { bankReconciliationForMonth } from '@/lib/bank-data'
 import { byId, errorMessage, fetchAll, loadLinesForPeriod, loadLookups, type Lookups } from '@/lib/data'
 import { centsCol, downloadCsv } from '@/lib/csv-export'
 import { fmtMoney, fmtMoneyWhole } from '@/lib/money'
@@ -49,6 +50,7 @@ function MonthClosePage() {
   const [notes, setNotes] = useState('')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
+  const [bank, setBank] = useState<Awaited<ReturnType<typeof bankReconciliationForMonth>> | null>(null)
 
   useEffect(() => {
     Promise.all([
@@ -85,6 +87,7 @@ function MonthClosePage() {
         ? await supabase.from('statement_summaries').select('statement_id, line_count, amount_cents, gst_cents').in('statement_id', ids)
         : { data: [], error: null }
       if (sums.error) throw new Error(sums.error.message)
+      setBank(await bankReconciliationForMonth(supabase, ids, from, to))
       const sumBy = new Map((sums.data ?? []).map((s) => [s.statement_id as string, s]))
       setInMonth((stmts.data ?? []).map((s) => {
         const t = sumBy.get(s.id)
@@ -114,9 +117,9 @@ function MonthClosePage() {
   }
 
   const ready = lookups && lines && inMonth
-  const checklist = ready ? statementChecklist(month, lookups.providers, inMonth, recent) : []
+  const checklist = ready ? statementChecklist(month, lookups.providers, inMonth, recent, bank?.bank) : []
   const blockers = lines ? closeBlockers(lines) : null
-  const warnings = ready ? closeWarnings(lines, checklist, lookups.shareholders, month) : []
+  const warnings = ready ? closeWarnings(lines, checklist, lookups.shareholders, month, bank?.unmatched) : []
   const adviserNames = useMemo(() => new Map((lookups?.advisers ?? []).map((a) => [a.id, a.name])), [lookups])
   const live: CloseSnapshot | null = ready
     ? buildSnapshot({ month, lines, checklist, shareholders: lookups.shareholders, adviserNames, acknowledged: [] })

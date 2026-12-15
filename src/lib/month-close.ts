@@ -1,3 +1,4 @@
+import { fmtMoney } from './money'
 import { lastOfMonth, monthKey, addMonths, type IsoDate, type MonthKey } from './periods'
 import {
   shareholderDistribution, totals, upfrontsOwed,
@@ -68,17 +69,22 @@ export interface ChecklistRow {
   status: ChecklistStatus
 }
 
+/** A statement's reconciliation against the bank credits it's matched to (lib/bank.ts groups). */
+export type BankReconciliation = Map<string, { status: Reconciliation; diff: number | null }>
+
 /**
  * One row per provider: what arrived in the month against what its frequency
  * says should have. `recent` = statements from the months before (for "last
  * received" and the quarterly check); inactive providers with nothing this
- * month are left out.
+ * month are left out. A statement matched to bank credits reconciles against
+ * them (`bank`); otherwise against its recorded deposit.
  */
 export function statementChecklist(
   month: MonthKey,
   providers: CloseProvider[],
   inMonth: CloseStatement[],
-  recent: CloseStatement[]
+  recent: CloseStatement[],
+  bank?: BankReconciliation
 ): ChecklistRow[] {
   const end = lastOfMonth(month)
   const quarterStart = `${addMonths(month, -2)}-01`
@@ -90,7 +96,7 @@ export function statementChecklist(
     if (!provider.is_active && !mine.length) continue
     const statements = mine.map((s) => {
       const inclCents = s.amount_cents + s.gst_cents
-      const { status: reconciliation, diff } = reconcile(inclCents, s.deposit_amount_cents)
+      const { status: reconciliation, diff } = bank?.get(s.id) ?? reconcile(inclCents, s.deposit_amount_cents)
       return { ...s, inclCents, reconciliation, diff }
     })
     const earlier = recent.filter((s) => s.provider_id === provider.id && s.received_date <= end)
@@ -145,7 +151,7 @@ export function hasBlockers(b: CloseBlockers): boolean {
   return b.unclassified.count > 0 || b.upfrontNoAdviser.count > 0
 }
 
-export type WarningKey = 'statements' | 'reconciliation' | 'unmatched' | 'shareholders' | 'empty'
+export type WarningKey = 'statements' | 'reconciliation' | 'bank' | 'unmatched' | 'shareholders' | 'empty'
 
 export interface CloseWarning {
   key: WarningKey
@@ -160,7 +166,9 @@ export function closeWarnings(
   lines: ReportLine[],
   checklist: ChecklistRow[],
   shareholders: ShareholderRow[],
-  month: MonthKey
+  month: MonthKey,
+  /** Bank credits received this month not matched to a statement nor set aside as not revenue. */
+  bankUnmatched?: CountAmount
 ): CloseWarning[] {
   const out: CloseWarning[] = []
   if (!lines.length) out.push({ key: 'empty', message: 'No revenue has been recorded as received this month.' })
@@ -185,6 +193,13 @@ export function closeWarnings(
         differs.length && `${differs.length} statement${differs.length > 1 ? "s don't" : " doesn't"} match the bank deposit`,
         noDeposit.length && `${noDeposit.length} ${noDeposit.length > 1 ? 'have' : 'has'} no deposit recorded`,
       ].filter(Boolean).join('; ') + '.',
+    })
+  }
+
+  if (bankUnmatched?.count) {
+    out.push({
+      key: 'bank',
+      message: `${bankUnmatched.count} bank credit${bankUnmatched.count > 1 ? 's' : ''} (${fmtMoney(bankUnmatched.amount)}) received this month ${bankUnmatched.count > 1 ? "aren't" : "isn't"} matched to a statement — revenue that may be missing from these payouts.`,
     })
   }
 

@@ -14,6 +14,7 @@ import { PROVIDER_TYPE_LABELS, type RevenueLine, type Statement } from '@/lib/ty
 import { Badge, Button, Card, ErrorBanner, Field, Loading, Notice, PageHeader, Stat, inputCls } from '@/components/ui'
 import { LinesTable } from '@/components/revenue/LinesTable'
 import { MonthSelect } from '@/components/revenue/PeriodControls'
+import { StatementBankPanel } from '@/components/revenue/StatementBankPanel'
 
 export default function StatementPage() {
   const { id } = useParams<{ id: string }>()
@@ -174,6 +175,18 @@ export default function StatementPage() {
           </div>
         )}
       </Card>
+
+      <StatementBankPanel
+        statementId={statement.id}
+        providerId={statement.provider_id}
+        receivedDate={statement.received_date}
+        inclCents={incl}
+        onChanged={async () => {
+          const { data } = await supabase.from('statements').select('*').eq('id', id).single()
+          if (data) setStatement(data)
+          await loadLines()
+        }}
+      />
 
       <Card title="Lines" actions={<Link href="/review" className="text-sm text-accent hover:underline">All lines needing review →</Link>}>
         <LinesTable
