@@ -9,7 +9,7 @@ Revenue tracking for Hartmann Planning's advice business. Same stack as the cash
 - ADVISER SPLIT: the adviser keeps 60% (firm default, `firm_settings.upfront_adviser_pct`; per-adviser override `advisers.upfront_split_pct`) of UPFRONT revenue; ONE-OFF uses `firm_settings.one_off_adviser_pct` (default 60 — unconfirmed business rule); ONGOING (ongoing fees, renewal/trail commission) is 0% — all to the business, which is reported by SHAREHOLDING (`shareholders`, dated; each month uses holdings in effect on its last day). Splits apply to the EX-GST amount.
 - TWO REPORTING BASES on every report/dashboard: RECEIVED (`revenue_lines.received_date` — the day dollars hit the bank; advisers/shareholders are paid on this basis at the start of the following month) and GENERATED (`revenue_lines.generation_month` — the month the revenue was earned; tax/audit basis). Platform money received in September for August fees: received = Sep, generated = Aug. `providers.generation_offset_months` (platform/annuity/bond default −1, others 0) sets a statement's default revenue month; a mapped period column overrides per line.
 
-## Data model (migrations 001–007)
+## Data model (migrations 001–008)
 
 ```
 firms ─ users (auth-linked, service-role writes) ─ user_invites (002: trigger creates the users row when an auth user with an invited email is CONFIRMED)
@@ -61,6 +61,7 @@ Upload flow: details → parse → map columns (pre-filled from the provider's s
 
 - Middleware: `getUser()` (never `getSession()`) on every non-public request; unauthenticated → `/login?next=…`. Public: `/login`, `/auth/confirm`; `/api/auth/*` passthrough. The `(app)` layout shows "Account not set up" for a session with no `users` row (never invited / inactive).
 - Accounts are INVITE-ONLY: insert a `user_invites` row (service role / SQL), then create the auth user (Supabase dashboard → Authentication → Add user, auto-confirm) — the trigger links it. No in-app user management yet.
+- A login deleted and recreated with the same email (Toby did this on 15 Dec 2026) is RELINKED by the trigger (008) when no `users` row has that email any more; a deactivated user (`users.is_active = false`, row kept) is never relinked. So to remove someone for good: deactivate them, or delete their `user_invites` row along with their login.
 - Password sign-in goes through `POST /api/auth/login` (server-side) so a throttle/MFA step can be added there.
 - CSP: strict nonce policy (`lib/csp.ts`); root layout `force-dynamic`. File downloads use Supabase signed URLs (navigation, not fetch).
 - NOT YET PORTED from the cashflow tool: TOTP MFA (aal2 + restrictive `require_mfa_aal2` RLS), login throttle, deactivation flow, admin user management. MFA should land before wide use — this data names clients and their fees.
@@ -88,7 +89,7 @@ Upload flow: details → parse → map columns (pre-filled from the provider's s
 
 Read this first when picking the project up in a new session.
 
-**Live:** https://revenue-management-tool-two.vercel.app (Toby — toby@hartmannplanning.com.au — is the only login, admin). `main` = production; Toby has asked for changes to be merged to `main` once tested. Migrations 001–007 are applied (006 by MCP + re-filed, 8 Nov 2026; its locks were tested as Toby in a rolled-back transaction; 007 likewise on 15 Dec 2026 — 13 trigger/RLS checks passed, rolled back). The Supabase advisor flags close_month/reopen_month as SECURITY DEFINER callable by signed-in users — intended (admin check inside), like get_my_firm_id/is_firm_admin.
+**Live:** https://revenue-management-tool-two.vercel.app (Toby — toby@hartmannplanning.com.au — is the only login, admin). `main` = production; Toby has asked for changes to be merged to `main` once tested. Migrations 001–008 are applied (006 by MCP + re-filed, 8 Nov 2026; its locks were tested as Toby in a rolled-back transaction; 007 likewise on 15 Dec 2026 — 13 trigger/RLS checks passed, rolled back; 008 the same day — relink tested with throwaway auth users, rolled back). Toby's login was recreated on 15 Dec 2026 (new auth id); rows recording who created/uploaded/closed something before that show nobody. The Supabase advisor flags close_month/reopen_month as SECURITY DEFINER callable by signed-in users — intended (admin check inside), like get_my_firm_id/is_firm_admin.
 
 **Data already loaded in the live DB (Hartmann Planning firm):**
 - Advisers: Tim Hartmann (also "Timothy Hartmann"; Acenda SB1232660), Toby Stewart (also "Tobias Stewart"; Acenda SB8794087), Garth Bailo, Jayden Cooper. Former advisers Rachel Porter / Patrick Gardner were NOT created — their households were reassigned to Tim at Toby's request.
