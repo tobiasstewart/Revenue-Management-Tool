@@ -148,3 +148,18 @@ export function inPeriod(
 export function lineMonth(line: { received_date: IsoDate; generation_month: IsoDate }, basis: Basis): MonthKey {
   return monthKey(basis === 'received' ? line.received_date : line.generation_month)
 }
+
+/** ISO date + n calendar days. */
+export function addDays(date: IsoDate, n: number): IsoDate {
+  const d = new Date(date + 'T00:00:00Z')
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
+/** ISO date + n years (29 Feb → 28 Feb). */
+export function addYears(date: IsoDate, n: number): IsoDate {
+  const y = Number(date.slice(0, 4)) + n
+  const md = date.slice(5)
+  if (md === '02-29' && !(y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0))) return `${y}-02-28`
+  return `${y}-${md}`
+}

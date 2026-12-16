@@ -25,5 +25,5 @@ export async function GET(request: NextRequest) {
     console.log('[auth/confirm] pkce flow', ok ? 'ok' : 'failed')
   }
 
-  return NextResponse.redirect(new URL(ok ? '/dashboard' : '/login', request.url))
+  return NextResponse.redirect(new URL(ok ? '/home' : '/login', request.url))
 }

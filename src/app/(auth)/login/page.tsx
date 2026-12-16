@@ -28,13 +28,13 @@ function LoginForm() {
     }
     const next = searchParams.get('next')
     // Only follow same-site relative paths
-    router.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard')
+    router.replace(next && next.startsWith('/') && !next.startsWith('//') ? next : '/home')
     router.refresh()
   }
 
   return (
     <form onSubmit={onSubmit} className="w-full max-w-sm bg-white rounded-lg shadow p-8 space-y-4">
-      <h1 className="text-xl font-semibold" style={{ color: '#0D8585' }}>Revenue Management Tool</h1>
+      <h1 className="text-xl font-semibold" style={{ color: '#0D8585' }}>Hartmann Planning — Practice Portal</h1>
       <label className="block text-sm">
         Email
         <input

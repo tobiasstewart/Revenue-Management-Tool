@@ -43,6 +43,18 @@ export interface Adviser {
   email: string | null
   upfront_split_pct: number | null
   is_active: boolean
+  // Profile + CPD settings (009) — absent when a query selects only the basics.
+  ar_number?: string | null
+  role_title?: string | null
+  phone?: string | null
+  qualifications?: string | null
+  about?: string | null
+  authorisations?: string[]
+  specialist_areas?: string[]
+  provides_tax_advice?: boolean
+  part_time?: boolean
+  remuneration?: string | null
+  profile_reviewed_date?: string | null
 }
 
 export interface Shareholder {

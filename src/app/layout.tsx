@@ -18,8 +18,8 @@ const geistMono = localFont({
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
-  title: "Revenue Management Tool",
-  description: "Hartmann Planning revenue management",
+  title: "Hartmann Planning — Practice Portal",
+  description: "Revenue, compliance and licensee operations for Hartmann Planning",
 };
 
 export default function RootLayout({
